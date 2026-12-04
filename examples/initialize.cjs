@@ -6,8 +6,10 @@ const {
 async function main() {
   await IDaaSCredentialProviderFactory.init();
   try {
+    // For the PAM default, call createAlibabaCloudCredentialsProvider(roleId).
     const provider = createAlibabaCloudCredentialsProvider(
       process.env.IDAAS_ROLE_EXTERNAL_ID || 'role-id',
+      { durationSeconds: 1800 },
     );
     try {
       await provider.toAlibabaCloudCredential().getCredential();

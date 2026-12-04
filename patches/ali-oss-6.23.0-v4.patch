@@ -1,0 +1,18 @@
+--- a/lib/common/object/signatureUrlV4.js
++++ b/lib/common/object/signatureUrlV4.js
+@@ -33,7 +33,6 @@
+   if (fixedAdditionalHeaders.length > 0) {
+     queries['x-oss-additional-headers'] = fixedAdditionalHeaders.join(';');
+   }
+-  queries['x-oss-credential'] = signHelper.getCredential(onlyDate, signRegion, this.options.accessKeyId, product);
+   queries['x-oss-date'] = formattedDate;
+   queries['x-oss-expires'] = expires;
+   queries['x-oss-signature-version'] = 'OSS4-HMAC-SHA256';
+@@ -42,6 +41,7 @@
+     await setSTSToken.call(this);
+   }
+ 
++  queries['x-oss-credential'] = signHelper.getCredential(onlyDate, signRegion, this.options.accessKeyId, product);
+   if (this.options.stsToken) {
+     queries['x-oss-security-token'] = this.options.stsToken;
+   }

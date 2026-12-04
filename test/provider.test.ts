@@ -72,7 +72,7 @@ describe('Alibaba Cloud dynamic credential interfaces', () => {
     let token = '';
     const server = createServer((req, res) => {
       token = String(req.headers['x-oss-security-token'] || '');
-      assert(String(req.headers.authorization || '').includes('ak:'));
+      assert.match(String(req.headers.authorization || ''), /^OSS4-HMAC-SHA256 Credential=ak\//);
       res.setHeader('connection', 'close');
       res.setHeader('content-type', 'application/xml');
       res.end(
@@ -166,7 +166,7 @@ describe('Alibaba Cloud dynamic credential interfaces', () => {
     const options = await provider.getOSSOptions();
     assert.equal(options.stsToken, 'sts');
     assert.equal((await options.refreshSTSToken()).stsToken, 'sts');
-    assert(options.refreshSTSTokenInterval > 0);
+    assert.equal(options.refreshSTSTokenInterval, 0);
     assert.equal(calls, 1);
     options.close();
     await assert.rejects(options.refreshSTSToken());

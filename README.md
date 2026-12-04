@@ -9,7 +9,7 @@ Use IDaaS PAM temporary credentials with Alibaba Cloud OpenAPI, OSS, and SLS cli
 Supports Node.js 20, 22, and 24, JavaScript CommonJS/ESM, and TypeScript 4.7 or later. This is a Node.js SDK, not a browser SDK. Check your registry for available beta versions; use a provided package archive when evaluating an unreleased version.
 
 ```sh
-npm install @cloud-idaas/core-sdk@0.1.0-beta.4 @cloud-idaas/akless-alibabacloud-adapter@0.1.0-beta.5
+npm install @cloud-idaas/core-sdk@0.1.1-beta.0 @cloud-idaas/akless-alibabacloud-adapter@0.1.1-beta.0
 ```
 
 ## Usage
@@ -32,8 +32,8 @@ try {
     await officialCredential.getCredential();
     // Pass officialCredential to the OpenAPI Config credential field.
     const ossOptions = await credentials.getOSSOptions();
-    // Pass ossOptions to new OSS({ ...ossOptions, region: '...', bucket: '...' }).
-    // SLS uses new SLS({ credentialsProvider: credentials, region: '...' }).
+    // Pass ossOptions to new OSS({ ...ossOptions, region: 'oss-cn-hangzhou', bucket: 'your-bucket', secure: true, authorizationV4: true }).
+    // SLS uses new SLS({ credentialsProvider: credentials, region: 'cn-hangzhou', use_https: true }).
     // Await all service requests before closing the provider.
   } finally {
     credentials.close();
@@ -47,7 +47,22 @@ try {
 
 Use `toAlibabaCloudCredential()` for Alibaba Cloud OpenAPI clients, `getOSSOptions()` for OSS, or the provider's `getCredentials()` integration for SLS. Install the official service client needed by your application separately.
 
-For OSS, use the returned refresh-capable options instead of storing a one-time credential snapshot. Keep the provider open until service requests finish, then close its owned resources. Caller-supplied providers and clients remain caller-owned.
+Use the refreshable OSS options for object requests. For V4 presigned URLs with ali-oss 6.23.0, create the signing client inside the callback so its key ID, secret and session token come from one STS snapshot.
+
+```javascript
+const url = await credentials.presignOSSUrl((options) =>
+  new OSS({ ...options, region: 'oss-cn-hangzhou', bucket: 'your-bucket' }).signatureUrlV4(
+    'GET',
+    60,
+    {},
+    'your-object',
+  ),
+);
+```
+
+Applications that call `signatureUrlV4` directly on a long-lived ali-oss 6.23.0 client can apply the [6.23.0 compatibility patch](patches/ali-oss-6.23.0-v4.patch) to that dependency using their package manager. It reads the signing key ID after credential refresh. The callback example above works with the unmodified package.
+
+The PAM endpoint must use HTTPS. If the role is omitted, the adapter reads `ALIBABA_CLOUD_ROLE_ARN`. When the adapter uses the default Core factory, its STS cache inherits the factory failure mode. Set `cache.failureMode` to override it.
 
 The options object accepts `roleExternalId`, `developerApiEndpoint`, `idaasInstanceId`, and `credentialProvider`. `httpConfiguration.userAgent` customizes requests to IDaaS; cloud-service requests follow their official client's configuration.
 

@@ -9,7 +9,7 @@
 支持 Node.js 20、22、24，JavaScript CommonJS/ESM 以及 TypeScript 4.7 及以上版本。本 SDK 用于 Node.js，不用于浏览器。请以 npm registry 中的实际可用版本为准；评估尚未发布的版本时，使用提供的安装包归档。
 
 ```sh
-npm install @cloud-idaas/core-sdk@0.1.0-beta.4 @cloud-idaas/akless-alibabacloud-adapter@0.1.0-beta.5
+npm install @cloud-idaas/core-sdk@0.1.1-beta.0 @cloud-idaas/akless-alibabacloud-adapter@0.1.1-beta.0
 ```
 
 ## 使用
@@ -32,8 +32,8 @@ try {
     await officialCredential.getCredential();
     // Pass officialCredential to the OpenAPI Config credential field.
     const ossOptions = await credentials.getOSSOptions();
-    // Pass ossOptions to new OSS({ ...ossOptions, region: '...', bucket: '...' }).
-    // SLS uses new SLS({ credentialsProvider: credentials, region: '...' }).
+    // Pass ossOptions to new OSS({ ...ossOptions, region: 'oss-cn-hangzhou', bucket: 'your-bucket', secure: true, authorizationV4: true }).
+    // SLS uses new SLS({ credentialsProvider: credentials, region: 'cn-hangzhou', use_https: true }).
     // Await all service requests before closing the provider.
   } finally {
     credentials.close();
@@ -47,7 +47,22 @@ try {
 
 阿里云 OpenAPI 客户端使用 `toAlibabaCloudCredential()`，OSS 使用 `getOSSOptions()`，SLS 使用提供者的 `getCredentials()` 集成入口。请另行安装应用需要的官方服务客户端。
 
-OSS 应使用返回的可刷新配置，不要长期保存一次性凭证快照。服务请求完成前保持提供者可用，随后关闭其自有资源；调用方传入的提供者和客户端仍由调用方管理。
+普通 OSS 请求可复用上例的客户端。使用 ali-oss 6.23.0 生成 V4 预签名 URL 时，在回调内创建签名客户端，确保 AccessKey ID、Secret 和会话令牌来自同一份 STS 凭据。
+
+```javascript
+const url = await credentials.presignOSSUrl((options) =>
+  new OSS({ ...options, region: 'oss-cn-hangzhou', bucket: 'your-bucket' }).signatureUrlV4(
+    'GET',
+    60,
+    {},
+    'your-object',
+  ),
+);
+```
+
+已有应用若直接在长期复用的 ali-oss 6.23.0 客户端上调用 `signatureUrlV4`，可通过包管理器给该依赖应用 [6.23.0 兼容补丁](patches/ali-oss-6.23.0-v4.patch)，让签名使用刷新后的 AccessKey ID。上面的回调示例可直接使用原版依赖。
+
+PAM 端点必须使用 HTTPS。省略角色时从 `ALIBABA_CLOUD_ROLE_ARN` 读取。使用默认 Core 工厂时，STS 缓存继承工厂的失败策略，可通过 `cache.failureMode` 显式覆盖。
 
 配置对象支持 `roleExternalId`、`developerApiEndpoint`、`idaasInstanceId` 和 `credentialProvider`。`httpConfiguration.userAgent` 定制发往 IDaaS 的请求；云服务请求遵循其官方客户端配置。
 

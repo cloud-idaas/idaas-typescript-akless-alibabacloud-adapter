@@ -7,11 +7,11 @@ async function main() {
   await IDaaSCredentialProviderFactory.init();
   try {
     // Use 900 to 43200 whole seconds, subject to the RAM role MaxSessionDuration.
-    // For the PAM default, call createAlibabaCloudCredentialsProvider(roleId).
-    const provider = createAlibabaCloudCredentialsProvider(
-      process.env.IDAAS_ROLE_EXTERNAL_ID || 'role-id',
-      { durationSeconds: 1800 },
-    );
+    // Set ALIBABA_CLOUD_ROLE_ARN or provide roleExternalId explicitly.
+    const provider = createAlibabaCloudCredentialsProvider({
+      roleExternalId: process.env.IDAAS_ROLE_EXTERNAL_ID,
+      durationSeconds: 1800,
+    });
     try {
       await provider.toAlibabaCloudCredential().getCredential();
     } finally {

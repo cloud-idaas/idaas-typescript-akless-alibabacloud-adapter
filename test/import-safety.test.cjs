@@ -22,10 +22,6 @@ describe('Package import', () => {
         );
         for (const [name, source] of [
           ['core-sdk', 'exports.CredentialException = class extends Error {};'],
-          [
-            'pam-client-sdk',
-            'exports.CachedCloudCredentialProvider = class {}; exports.AklessProviderBuilder = class {};',
-          ],
         ]) {
           const target = path.join(scope, name);
           fs.mkdirSync(target, { recursive: true });

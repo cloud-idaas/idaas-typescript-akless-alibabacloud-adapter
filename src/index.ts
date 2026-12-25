@@ -9,11 +9,13 @@ import {
 import {
   type AklessProviderOptions,
   AklessProviderBuilder,
-  CachedCloudCredentialProvider,
+  RoleCredentialProvider,
   type ExpiringCredential,
   credentialExpiration,
-  credentialString,
-} from '@cloud-idaas/pam-client-sdk';
+} from './credential-provider';
+import { credentialString } from './role-query';
+export type { AklessProviderOptions } from './credential-provider';
+export type { CloudAccountRoleAccessCredential, RoleCredentialSource } from './role-query';
 import { SDK_VERSION } from './sdk-version';
 
 /** Explicit role takes precedence over ALIBABA_CLOUD_ROLE_ARN. */
@@ -22,15 +24,18 @@ export type AlibabaCloudProviderOptions = Omit<AklessProviderOptions, 'roleExter
 };
 
 function resolveOptions(options: AlibabaCloudProviderOptions): AklessProviderOptions {
-  let defaults: IDaaSClientConfig | undefined;
+  let context = options.clientContext;
+  let defaults: Readonly<IDaaSClientConfig> | undefined = context?.configuration;
   if (
     !options.pamClient &&
+    !context &&
     (!options.developerApiEndpoint || !options.idaasInstanceId || !options.credentialProvider)
   ) {
     try {
-      defaults = IDaaSCredentialProviderFactory.getConfig();
+      context = IDaaSCredentialProviderFactory.getClientContext();
+      defaults = context.configuration;
     } catch (error) {
-      // Let PAM validate the role and duration before reporting an uninitialized factory.
+      // Let the role provider validate the role and duration before reporting an uninitialized factory.
       if (
         !(error instanceof ConfigException) ||
         error.errorCode !== 'IDaaSCredentialProviderFactoryNotInit'
@@ -44,6 +49,7 @@ function resolveOptions(options: AlibabaCloudProviderOptions): AklessProviderOpt
   }
   return {
     ...options,
+    clientContext: context,
     developerApiEndpoint: endpoint,
     roleExternalId: options.roleExternalId ?? process.env.ALIBABA_CLOUD_ROLE_ARN ?? '',
     cache: { ...options.cache, failureMode: options.cache?.failureMode ?? defaults?.failureMode },
@@ -62,6 +68,18 @@ export interface OSSSTSCredentials {
   accessKeyId: string;
   accessKeySecret: string;
   stsToken: string;
+}
+/** OSS V2 credentials with an independent expiration date, matching @alicloud/oss-v2. */
+export interface OSSV2Credentials {
+  accessKeyId: string;
+  accessKeySecret: string;
+  securityToken: string;
+  expiration: Date;
+}
+/** Dynamic OSS V2 view; close also closes the underlying IDaaS provider. */
+export interface OSSV2CredentialsProvider {
+  getCredentials(): Promise<OSSV2Credentials>;
+  close(): void;
 }
 /**
  * Initialization and refresh options verified with ali-oss 6.23.0; do not include an OSS service instance.
@@ -82,9 +100,9 @@ export interface OSSCredentialOptions extends OSSSTSCredentials {
  * Retrieves Alibaba Cloud STS through PAM for Credentials, SLS, and OSS integrations.
  * @remarks Supports Node.js 20/22/24; interfaces checked against @alicloud/credentials 2.4.7, ali-oss 6.23.0,
  * and @alicloud/log 1.2.6. Inherited getCredentials returns independent snapshots; close releases only owned
- * PAM/HTTP resources, leaving injected PAM, HTTP, and machine credential sources open.
+ * HTTP resources, leaving injected PAM, HTTP, and machine credential sources open.
  */
-export class IDaaSPamAlibabaCloudCredentialsProvider extends CachedCloudCredentialProvider<AlibabaSessionCredentials> {
+export class IDaaSPamAlibabaCloudCredentialsProvider extends RoleCredentialProvider<AlibabaSessionCredentials> {
   /**
    * Creates a fluent builder without I/O; retrieval starts on first use after build.
    * @returns A builder for the role, endpoints, and injected sources.
@@ -134,6 +152,27 @@ export class IDaaSPamAlibabaCloudCredentialsProvider extends CachedCloudCredenti
   toAlibabaCloudCredential(): Credential {
     const CredentialConstructor: typeof Credential = require('@alicloud/credentials').default;
     return new CredentialConstructor(null, this);
+  }
+  /**
+   * Adapts this provider to @alicloud/oss-v2 0.1.0 without a second cache or transport.
+   * @returns A view sharing this provider; each read returns a fresh snapshot and Date.
+   * Closing the view closes this provider, leaving borrowed upstream resources open.
+   * @throws IDaaSException - Retrieval fails without usable credentials, or this provider is closed.
+   */
+  toOSSV2CredentialsProvider(): OSSV2CredentialsProvider {
+    return {
+      getCredentials: async () => {
+        const value = await this.getCredentials();
+        this.assertAvailable(value);
+        return {
+          accessKeyId: value.accessKeyId,
+          accessKeySecret: value.accessKeySecret,
+          securityToken: value.securityToken,
+          expiration: new Date(value.expiration),
+        };
+      },
+      close: () => this.close(),
+    };
   }
   /**
    * Retrieves a credential snapshot and an asynchronous refresh callback for ali-oss initialization.
@@ -215,6 +254,20 @@ export class IDaaSPamAklessCredentialFactory {
   static createAlibabaCloudCredentialsProvider = createAlibabaCloudCredentialsProvider;
   /** getCredentials integration for @alicloud/log 1.2.6; callers must close the returned provider. */
   static createSLSCredentialsProvider = createAlibabaCloudCredentialsProvider;
+  /**
+   * Creates a lazy OSS V2 provider with the same role and configuration rules as the generic factory.
+   * @returns An independent OSS V2 view; call close after use. Requires Node 22+ for the official V2 client.
+   * @throws ConfigException - The role or configuration is invalid, or the required factory is uninitialized.
+   */
+  static createOSSV2CredentialsProvider(
+    roleOrOptions?: string | AlibabaCloudProviderOptions,
+    options: Omit<AklessProviderOptions, 'roleExternalId'> = {},
+  ): OSSV2CredentialsProvider {
+    return createAlibabaCloudCredentialsProvider(
+      roleOrOptions,
+      options,
+    ).toOSSV2CredentialsProvider();
+  }
   /**
    * Creates an independent provider and retrieves ali-oss initialization and refresh options.
    * @param roleOrOptions - Role external ID or options. Omit the role to use ALIBABA_CLOUD_ROLE_ARN.

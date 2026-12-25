@@ -1,5 +1,24 @@
 const assert = require('node:assert/strict');
-const { IDaaSCredentialProviderFactory: Core } = require('@cloud-idaas/core-sdk');
+const {
+  IDaaSCredentialProviderFactory: Core,
+  resolveTransportConfiguration,
+} = require('@cloud-idaas/core-sdk');
+function context(configuration) {
+  return {
+    configuration: {
+      clientId: 'client',
+      issuer: 'https://issuer.invalid',
+      tokenEndpoint: 'https://issuer.invalid/token',
+      scope: 'resource|read',
+      authnConfiguration: { authnMethod: 'CLIENT_SECRET_POST' },
+      ...configuration,
+    },
+    transport: resolveTransportConfiguration({ httpConfiguration: { useHttpsProxy: false } }),
+    getCredentialProvider() {
+      throw new Error('Unexpected default provider access');
+    },
+  };
+}
 const {
   createAlibabaCloudCredentialsProvider: create,
   IDaaSPamAlibabaCloudCredentialsProvider: Provider,
@@ -41,7 +60,7 @@ describe('Alibaba Cloud configuration', () => {
   });
 
   it('rejects plaintext explicit and factory endpoints before reading any bearer', () => {
-    const original = Core.getConfig;
+    const original = Core.getClientContext;
     let reads = 0;
     const credentialProvider = {
       async getAccessToken() {
@@ -51,10 +70,11 @@ describe('Alibaba Cloud configuration', () => {
     };
     const options = { idaasInstanceId: 'fixture', credentialProvider };
     try {
-      Core.getConfig = () => ({
-        developerApiEndpoint: 'http://pam.invalid',
-        idaasInstanceId: 'fixture',
-      });
+      Core.getClientContext = () =>
+        context({
+          developerApiEndpoint: 'http://pam.invalid',
+          idaasInstanceId: 'fixture',
+        });
       for (const endpoint of [undefined, 'HTTP://pam.invalid']) {
         assert.throws(() => create('role', { ...options, developerApiEndpoint: endpoint }), {
           errorCode: 'InvalidEndpoint',
@@ -64,17 +84,18 @@ describe('Alibaba Cloud configuration', () => {
         create('role', { ...options, developerApiEndpoint: endpoint }).close();
       assert.equal(reads, 0);
     } finally {
-      Core.getConfig = original;
+      Core.getClientContext = original;
     }
   });
 
   it('inherits Core STRICT and honors an explicit LENIENT override up to hard expiry', async () => {
-    const original = Core.getConfig;
-    Core.getConfig = () => ({
-      developerApiEndpoint: 'https://pam.invalid',
-      idaasInstanceId: 'fixture',
-      failureMode: 'STRICT',
-    });
+    const original = Core.getClientContext;
+    Core.getClientContext = () =>
+      context({
+        developerApiEndpoint: 'https://pam.invalid',
+        idaasInstanceId: 'fixture',
+        failureMode: 'STRICT',
+      });
     try {
       for (const failureMode of [undefined, 'LENIENT']) {
         let now = Date.now();
@@ -125,7 +146,7 @@ describe('Alibaba Cloud configuration', () => {
         }
       }
     } finally {
-      Core.getConfig = original;
+      Core.getClientContext = original;
     }
   });
 });
